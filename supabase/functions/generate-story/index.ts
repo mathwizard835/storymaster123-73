@@ -967,7 +967,7 @@ LEARNING: Age ${profile.age} - ${profile.age <= 7 ? "Basic math/letters via puzz
 ${profileSummary}
 
 ⚠️ MANDATORY REQUIREMENTS:
-- PROTAGONIST NAME: ${profile.name || "the hero"} - Use this as the main character's name throughout the story. Refer to the protagonist by this name in the narrative and choices. Make the player feel like THEY are the hero.
+- PROTAGONIST NAME: ${profile.name || "the hero"} - Use this as the main character's name throughout the story. The reader IS this hero. Write the narrative in second person: use "you" and "your" for everything the hero does, sees and feels. Use the name only when speaking to the hero (for example "${profile.name || "Hero"}, you're…") or when another character says it. Never describe the hero as he, she, they, or by name in third person. Make the player feel like THEY are the hero.
 - AGE ${profile.age ?? "unknown"}: Use ${profile.age && profile.age <= 7 ? "simple, clear vocabulary for young readers" : profile.age && profile.age <= 10 ? "age-appropriate vocabulary with moderate complexity" : "advanced vocabulary and complex themes"}
 - LEXILE SCORE ${profile.lexileScore ?? 500}L: ${(profile.lexileScore ?? 500) <= 400 ? "Use simple vocabulary (common words), short sentences (5-10 words), single-idea paragraphs, and very clear structure" : (profile.lexileScore ?? 500) <= 650 ? "Use moderate vocabulary with context clues, varied sentence lengths (8-15 words), and connected ideas" : (profile.lexileScore ?? 500) <= 900 ? "Use rich vocabulary, compound-complex sentences, multiple story threads, and emotional depth" : "Use advanced vocabulary, sophisticated structures, layered narratives, and nuanced themes"}
 - INTERESTS/BADGES: ${(profile.selectedBadges || []).join(", ") || "general"} - Story MUST incorporate these themes prominently
@@ -985,12 +985,13 @@ ${profileSummary}
 Return ONLY valid JSON (no markdown, no explanations). Required fields: sceneTitle, hud{energy,time,choicePoints,ui[]}, narrative, choices[]{id,text,type}, end. Every non-ending scene MUST include exactly 3 choices. Ending scenes MUST include "choices": [] so the game can resume safely. Optional fields (OMIT ENTIRELY when not needed — do NOT emit empty arrays, empty objects, or null placeholders): interactiveObjects[], itemsFound[], memory{flags[],pastChoices[]}. Choice optional sub-fields (requiresItem, consumesItem, requiresAbility, createsFlag, requires) — include only when used.
 
 Minimal example:
-{"sceneTitle":"...","hud":{"energy":80,"time":"...","choicePoints":0,"ui":["..."]},"narrative":"...","choices":[{"id":"a","text":"...","type":"standard"},{"id":"b","text":"...","type":"standard"},{"id":"c","text":"...","type":"standard"}],"end":false}
+{"sceneTitle":"...","hud":{"energy":80,"time":"...","choicePoints":0,"ui":["..."]},"narrative":"...","choices":[{"id":"a","text":"...","type":"clever"},{"id":"b","text":"...","type":"daring"},{"id":"c","text":"...","type":"kind"}],"end":false}
 
 SCENE REQUIREMENTS:
-- Use the protagonist's name (${profile.name || "the hero"}) naturally in the narrative and address them directly
+- Narrate in second person ("you"/"your"); use the protagonist's name (${profile.name || "the hero"}) naturally only when addressing them directly or in dialogue
 - Exactly 3 compelling choices that matter, each with a distinct personality tone
-- Narrative: 215 words max, formatted in 3-4 paragraphs with \\n\\n breaks
+- Give each choice a different one-word style in "type" that fits it (such as creative, clever, daring, kind, funny, detective, social). Use "standard" only when nothing else fits. Keep "secret" for ability choices.
+- Narrative: 160–215 words, formatted in 3-4 paragraphs with \\n\\n breaks
 - Add interactiveObjects / itemsFound ONLY when the scene actually introduces them — never fabricate empty arrays
 - Add memory.flags ONLY for meaningful, lasting choices — never an empty array
 ${profile.mode === "learning" ? "- Embed educational content naturally into the story" : ""}
@@ -1004,7 +1005,7 @@ ${learningModeInstructions}
 ${inventoryContext}
 ${abilityContext}
 
-THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : `Open with an immediate action hook that establishes setting, character, and conflict. Introduce ${profile.name || "the hero"} as the protagonist.`}`;
+THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : `Open with an immediate action hook that establishes setting, character, and conflict. Put the reader straight into the action as the hero, addressed as "you".`}`;
 
     // Log profile for validation
     console.log(`Story generation request: ${max_tokens} tokens, scene ${sceneCount}`);
