@@ -156,6 +156,40 @@ function rateLimit(deviceId: string, ipAddress: string): boolean {
   return true;
 }
 
+// Anthropic models. Sonnet writes stories for newer users and all quizzes;
+// Haiku serves guests and users with 20+ stories.
+const SONNET_MODEL = "claude-sonnet-5-5";
+const HAIKU_MODEL = "claude-haiku-5-5";
+
+// Thinking counts toward max_tokens. Haiku 5.5 has no off switch for it, so
+// we add headroom on top of the scene budget to avoid truncated scenes.
+const HAIKU_THINKING_HEADROOM = 1500;
+
+// Per-model request settings: Sonnet 5.5 runs without up-front thinking;
+// Haiku 5.5 keeps adaptive thinking at the lowest effort.
+function modelRequestOptions(model: string): Record<string, unknown> {
+  if (model === SONNET_MODEL) {
+    return { thinking: { type: "between_tools" }, output_config: { effort: "low" } };
+  }
+  if (model === HAIKU_MODEL) {
+    return { output_config: { effort: "low" } };
+  }
+  return {};
+}
+
+function upstreamMaxTokens(model: string, budget: number): number {
+  return model === HAIKU_MODEL ? budget + HAIKU_THINKING_HEADROOM : budget;
+}
+
+// Responses can start with thinking blocks, so read text blocks by type.
+function extractText(data: any): string {
+  const blocks = Array.isArray(data?.content) ? data.content : [];
+  return blocks
+    .filter((b: any) => b?.type === "text" && typeof b.text === "string")
+    .map((b: any) => b.text)
+    .join("");
+}
+
 // Enhanced JSON extraction — handles markdown fences, missing closing fences,
 // and (last-resort) repairs truncated JSON when Anthropic hits max_tokens.
 function extractJSON(text: string): unknown | null {
@@ -547,8 +581,9 @@ Return ONLY valid JSON (no markdown, no explanations):
             "content-type": "application/json",
           },
           body: JSON.stringify({
-            model: "claude-sonnet-4-5-20250929", // Quiz always uses Sonnet for quality
+            model: SONNET_MODEL, // Quiz always uses Sonnet for quality
             max_tokens: 2000,
+            ...modelRequestOptions(SONNET_MODEL),
             messages: [{ role: "user", content: quizPrompt }],
           }),
         });
@@ -563,7 +598,7 @@ Return ONLY valid JSON (no markdown, no explanations):
         }
 
         const quizData = await quizResponse.json();
-        const quizText = quizData?.content?.[0]?.text ?? "";
+        const quizText = extractText(quizData);
         const quizParsed = extractJSON(quizText);
 
         if (!hasQuizQuestions(quizParsed)) {
@@ -778,7 +813,7 @@ Return ONLY valid JSON (no markdown, no explanations):
     // Guests always get Haiku. Continuation scenes reuse the cached choice
     // (model is stable within a story for a user).
     const isNewStoryForModel = !body?.scene;
-    let selectedModel = isGuest ? "claude-haiku-4-5-20251001" : "claude-sonnet-4-5-20250929";
+    let selectedModel = isGuest ? HAIKU_MODEL : SONNET_MODEL;
 
     if (!isGuest) {
       const cachedModel = userModelCache.get(userId);
@@ -791,8 +826,8 @@ Return ONLY valid JSON (no markdown, no explanations):
             .select("*", { count: "exact", head: true })
             .eq("user_id", userId);
           if (!countError && count !== null && count >= 20) {
-            selectedModel = "claude-haiku-4-5-20251001";
-            console.log(`📊 User ${userId} has ${count} stories - using Haiku 4.5`);
+            selectedModel = HAIKU_MODEL;
+            console.log(`📊 User ${userId} has ${count} stories - using Haiku 5.5`);
           } else {
             console.log(`📊 User ${userId} has ${count ?? 0} stories - using Sonnet`);
           }
@@ -1013,7 +1048,8 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
         },
         body: JSON.stringify({
           model: selectedModel,
-          max_tokens: tokenBudget,
+          max_tokens: upstreamMaxTokens(selectedModel, tokenBudget),
+          ...modelRequestOptions(selectedModel),
           system: [
             { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
           ],
@@ -1051,7 +1087,8 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
           },
           body: JSON.stringify({
             model: selectedModel,
-            max_tokens: tokenBudget,
+            max_tokens: upstreamMaxTokens(selectedModel, tokenBudget),
+            ...modelRequestOptions(selectedModel),
             stream: true,
             system: [
               { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
@@ -1140,7 +1177,8 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
             let text = accumulated;
             let parsed = extractJSON(text);
             let parsedValid = isValidSceneShape(parsed);
-            const shouldRetry = !isRetry && (upstreamStopReason === "max_tokens" || !parsedValid);
+            const shouldRetry =
+              !isRetry && upstreamStopReason !== "refusal" && (upstreamStopReason === "max_tokens" || !parsedValid);
 
             if (shouldRetry) {
               const retryBudget = Math.min(max_tokens, sceneCount === 1 ? 1600 : 1200);
@@ -1153,7 +1191,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
                 const retryResp = await callAnthropic(retryBudget, retryTail);
                 if (retryResp.ok) {
                   const retryData = await retryResp.json();
-                  const retryText = retryData?.content?.[0]?.text ?? "";
+                  const retryText = extractText(retryData);
                   const retryParsed = extractJSON(retryText);
                   if (retryParsed && isValidSceneShape(retryParsed)) {
                     text = retryText;
@@ -1290,7 +1328,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
     }
 
     let data = await response.json();
-    let text: string = data?.content?.[0]?.text ?? "";
+    let text: string = extractText(data);
 
     console.log("Story generation completed, length:", text.length, "stop_reason:", data?.stop_reason);
 
@@ -1382,7 +1420,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
     // Missing choices leaves the game with narrative but no actionable buttons,
     // so repair it before the client receives the scene.
     const shouldRetry =
-      !isRetry && (data?.stop_reason === "max_tokens" || !parsedValid);
+      !isRetry && data?.stop_reason !== "refusal" && (data?.stop_reason === "max_tokens" || !parsedValid);
 
     if (shouldRetry) {
       const retryBudget = Math.min(max_tokens, sceneCount === 1 ? 1600 : 1200);
@@ -1395,7 +1433,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
         const retryResp = await callAnthropic(retryBudget, retryTail);
         if (retryResp.ok) {
           data = await retryResp.json();
-          text = data?.content?.[0]?.text ?? "";
+          text = extractText(data);
           console.log("Retry completed, length:", text.length, "stop_reason:", data?.stop_reason);
           parsed = extractJSON(text);
           parsedValid = isValidSceneShape(parsed);

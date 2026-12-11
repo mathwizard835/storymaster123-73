@@ -28,6 +28,8 @@ function percentile(values: number[], p: number): number {
 const MODEL_COSTS: Record<string, { in: number; out: number }> = {
   "claude-sonnet-4-20250514": { in: 3, out: 15 },
   "claude-haiku-4-5-20251001": { in: 1, out: 5 },
+  "claude-sonnet-5-5": { in: 2, out: 10 },
+  "claude-haiku-5-5": { in: 0.1, out: 0.5 },
 };
 
 function estimateCost(model: string | undefined, tokensIn: number, tokensOut: number): number {
