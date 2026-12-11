@@ -165,14 +165,12 @@ const HAIKU_MODEL = "claude-haiku-5-5";
 // we add headroom on top of the scene budget to avoid truncated scenes.
 const HAIKU_THINKING_HEADROOM = 1500;
 
-// Per-model request settings: Sonnet 5.5 runs without up-front thinking;
-// Haiku 5.5 keeps adaptive thinking at the lowest effort.
+// Per-model request settings: Sonnet 5.5 runs without up-front thinking.
+// No effort setting is sent, so both models write at their default level.
+// Never send a low effort; if one is ever needed, it must be "high".
 function modelRequestOptions(model: string): Record<string, unknown> {
   if (model === SONNET_MODEL) {
-    return { thinking: { type: "between_tools" }, output_config: { effort: "low" } };
-  }
-  if (model === HAIKU_MODEL) {
-    return { output_config: { effort: "low" } };
+    return { thinking: { type: "between_tools" } };
   }
   return {};
 }
