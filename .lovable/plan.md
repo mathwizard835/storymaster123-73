@@ -1,47 +1,47 @@
-# Put story writing back the way it was
+# Bring back "you" storytelling on Sonnet 5.5
 
-## What effort level was it before?
+## What I checked
 
-There was none. Before Dec 11 the story-writing code sent no effort setting at all, so the AI ran at its normal, full level. The "low effort" setting was added by me on Dec 11 during the model switch, to keep stories fast on the new models. That was the wrong trade.
+- **The model is Sonnet 5.5.** Every story request records the model name the AI company sends back. For the last two signed-in stories (02:52 and 03:05 UTC today) it reads `claude-sonnet-5-5`. Guest/demo stories read `claude-haiku-5-5`, as intended.
+- **No effort setting is being sent.** Same as before Dec 11.
+- **The latest story is still third person.** "The Case of the Missing Colors": "A gasped… A knelt down…", and all three choices are labelled "standard".
 
-## What exactly caused the change
+## Why it happens
 
-Two things changed on Dec 11. Nothing else did; the story instructions have not been edited since September.
+The story instructions contain these lines, unchanged since September:
 
-1. **The AI model itself.** The maker switched off the old model (Sonnet 4.5) on Nov 30, which is why stories were failing. It was replaced with Sonnet 5.5 and Haiku 5.5.
-2. **The "low effort" setting**, added in the same change for both new models.
+- "Refer to the protagonist by this name in the narrative and choices."
+- "Introduce [name] as the protagonist."
+- An example where all three choices are labelled "standard".
 
-Measured on your own stories:
+Nothing says to write as "you". The retired model wrote "Jackson, you're in the middle of cadet training…" on its own and invented its own choice styles (creative, social, detective, clever, daring…). Sonnet 5.5 does exactly what the words say: it uses the name and copies the example.
 
-| | Before (Oct 18 – Nov 29, 57 scenes) | After (Dec 11, 1 scene) |
-|---|---|---|
-| Scenes that speak to the child as "you" | 96% | 0% |
-| Average scene length | 176 words | 142 words |
-| Choice styles | 30+ different kinds | all "standard" |
+The old model cannot be brought back, and there is no setting that changes this. The only fix is to state in the instructions what the old model was doing unprompted.
 
-## One honest limit
+## The change (wording only, three places)
 
-A full revert is not possible, because the old model no longer exists and cannot be turned back on. What can be reverted is everything we control: the settings.
+Everything else in the instructions stays word for word: safety rules, modes, age and reading-level tuning, length, format.
 
-## The fix
+1. **Hero name line** — replace "Refer to the protagonist by this name in the narrative and choices" with:
+   "The reader IS this hero. Write the narrative in second person: use 'you' and 'your' for everything the hero does, sees and feels. Use the name only when speaking to the hero (for example '[name], you're…') or when another character says it. Never describe the hero as he, she, they, or by name in third person."
+2. **Opening-scene line** — replace "Introduce [name] as the protagonist" with "Put the reader straight into the action as the hero, addressed as 'you'."
+3. **Choice styles** — in the example, replace the three "standard" labels with three different ones (clever, daring, kind) and add one line: "Give each choice a different one-word style that fits it (such as creative, clever, daring, kind, funny, detective, social). Use 'standard' only when nothing else fits. Keep 'secret' for ability choices."
 
-1. **Remove the "low effort" setting** from story writing on both Sonnet 5.5 and Haiku 5.5, so the request is sent the same way it was before Dec 11.
-2. **Story instructions: not touched.** Not one word.
-3. Everything else stays: safety rules, limits, Sonnet-to-Haiku switch after 20 stories.
+Not changing: models, token limits, effort (none), anything in the app itself. No App Store update is needed; it goes live for the website and every iPhone at once.
 
-This is on the server only. It reaches the website and every iPhone at once, with no App Store update.
+## Testing before I call it done
 
-## Checking it worked
-
-- Generate test stories on both models (a first scene and a follow-on scene) and compare with the "Before" column: speaks as "you", different kinds of choices, about 176 words.
-- Time each one to make sure scenes still appear quickly, and check the server records for errors or cut-off scenes.
-- Report the results to you with the actual story text.
-
-If the stories match the old ones, we are done. If the new model still writes differently with the old settings, that difference comes from the model itself, and I will show you the examples and ask before changing anything else.
+1. Publish the story writer, then generate several brand-new opening scenes plus follow-on scenes through the demo path (Haiku 5.5) and check: narrated as "you", three different choice styles, valid format, safety unchanged.
+2. Sonnet 5.5 only runs for signed-in accounts, which I cannot sign into. I will ask you to start one new story, then read it straight from the database and report the "you" count, choice styles and word count against the old numbers (96% of scenes used "you", average 176 words).
+3. Scene length is currently about 125–140 words versus 176 before. I will measure it after this change and report it; I will not touch the length wording unless you ask.
 
 ## Technical details
 
-- File: `supabase/functions/generate-story/index.ts`, then redeploy `generate-story`.
-- In `modelRequestOptions()`, remove `output_config: { effort: "low" }` for both models. The pre-Dec-11 request had no `output_config`, `thinking` or `temperature` fields.
-- Keep the Sonnet thinking setting and `HAIKU_THINKING_HEADROOM` as they are; raise the headroom only if test scenes come back cut off.
-- `SYSTEM_PROMPT`, `profileBlock` and `stablePrefix` are left unchanged.
+- File: `supabase/functions/generate-story/index.ts` only.
+  - `profileBlock` "PROTAGONIST NAME" line (~line 970).
+  - `stablePrefix` minimal example and "SCENE REQUIREMENTS" first bullet (~lines 988–992).
+  - `dynamicTail` "THIS SCENE" opening instruction (~line 1007).
+- `SYSTEM_PROMPT`, `modelRequestOptions()`, `upstreamMaxTokens()` and model constants untouched.
+- Client `Choice.type` is a loose label; stories before Nov 30 already stored 30+ different values, so no app change is needed.
+- Deploy `generate-story`, check its logs for parse failures or retries.
+- Update project memory to record that stories are narrated in second person.
