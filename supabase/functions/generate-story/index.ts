@@ -228,14 +228,26 @@ function extractJSON(text: string): unknown | null {
     let escape = false;
     for (let i = 0; i < candidate.length; i++) {
       const ch = candidate[i];
-      if (escape) { escape = false; continue; }
-      if (ch === "\\") { escape = true; continue; }
-      if (ch === '"') { inString = !inString; continue; }
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
       if (inString) continue;
       if (ch === "{") braceCount++;
       else if (ch === "}") {
         braceCount--;
-        if (braceCount === 0) { jsonEnd = i; break; }
+        if (braceCount === 0) {
+          jsonEnd = i;
+          break;
+        }
       }
     }
     if (jsonEnd !== -1) {
@@ -275,17 +287,29 @@ function repairTruncatedJSON(text: string): string | null {
 
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (escape) { escape = false; continue; }
-    if (ch === "\\") { escape = true; continue; }
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escape = true;
+      continue;
+    }
     if (ch === '"') {
       inString = !inString;
       if (!inString) lastStructuralIdx = i;
       continue;
     }
     if (inString) continue;
-    if (ch === "{" || ch === "[") { stack.push(ch); lastStructuralIdx = i; }
-    else if (ch === "}" || ch === "]") { stack.pop(); lastStructuralIdx = i; }
-    else if (ch === "," || ch === ":") { lastStructuralIdx = i; }
+    if (ch === "{" || ch === "[") {
+      stack.push(ch);
+      lastStructuralIdx = i;
+    } else if (ch === "}" || ch === "]") {
+      stack.pop();
+      lastStructuralIdx = i;
+    } else if (ch === "," || ch === ":") {
+      lastStructuralIdx = i;
+    }
   }
 
   // If mid-string, drop the incomplete tail back to the last structural char.
@@ -297,9 +321,18 @@ function repairTruncatedJSON(text: string): string | null {
     escape = false;
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
-      if (escape) { escape = false; continue; }
-      if (ch === "\\") { escape = true; continue; }
-      if (ch === '"') { inString = !inString; continue; }
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
       if (inString) continue;
       if (ch === "{" || ch === "[") stack.push(ch);
       else if (ch === "}" || ch === "]") stack.pop();
@@ -338,10 +371,12 @@ function isValidSceneShape(value: unknown): boolean {
 }
 
 function hasQuizQuestions(value: unknown): value is { questions: unknown[] } {
-  return typeof value === "object" &&
+  return (
+    typeof value === "object" &&
     value !== null &&
     "questions" in value &&
-    Array.isArray((value as { questions?: unknown }).questions);
+    Array.isArray((value as { questions?: unknown }).questions)
+  );
 }
 
 const SYSTEM_PROMPT = `You are StoryMaster AI, an interactive choose-your-own-adventure storyteller for children ages 6–11. Create cinematic, immersive, emotionally engaging stories that are fun, safe, and replayable.
@@ -375,7 +410,7 @@ STRUCTURE:
 
 INTERACTIVITY: surface objects and items that can affect choices, inventory, and achievements. Unlock new paths/secrets/rewards.
 
-VOICE: natural, cinematic, adaptive to mode + age + Lexile. Make scenes feel alive.
+VOICE: natural, cinematic, adaptive to mode + age + Lexile. Be playfully inventive, vivid, and surprising—use rich sensory details, quirky character reactions, and unexpected mini-twists rather than predictable beats. Make scenes feel alive.
 
 RESPONSE: Always return ONLY valid JSON in the schema the user prompt provides. No markdown, no commentary.`;
 
@@ -388,7 +423,9 @@ const JWT_CACHE_TTL_MS = 5 * 60 * 1000;
 
 async function sha256Hex(input: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function jwtCacheGet(key: string): string | null {
@@ -426,8 +463,6 @@ function decodeJwtExp(token: string): number | undefined {
 // ---- Per-user model cache (stable Sonnet/Haiku choice for ~5 min) ----
 const userModelCache = new Map<string, { model: string; expiresAt: number }>();
 const USER_MODEL_TTL_MS = 5 * 60 * 1000;
-
-
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -654,10 +689,7 @@ Return ONLY valid JSON (no markdown, no explanations):
         const ipPrefix = ipAddress.split(".").slice(0, 3).join(".");
         const salt = Deno.env.get("DEVICE_FINGERPRINT_SALT") || "default-salt";
         const guestRaw = `guest:${salt}:${userAgent}:${ipPrefix}`;
-        const guestHashBuf = await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(guestRaw),
-        );
+        const guestHashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(guestRaw));
         const guestFp = Array.from(new Uint8Array(guestHashBuf))
           .map((b) => b.toString(16).padStart(2, "0"))
           .join("");
@@ -707,15 +739,13 @@ Return ONLY valid JSON (no markdown, no explanations):
         reqReferer.startsWith("ionic://");
       // Secondary signal: Capacitor WKWebView UA on iOS lacks the "Safari/" token
       // that Mobile Safari always includes. Used only when Origin is missing.
-      const looksLikeIOSApp =
-        /iPhone|iPad|iPod/.test(reqUserAgent) && !/Safari\//.test(reqUserAgent);
+      const looksLikeIOSApp = /iPhone|iPad|iPod/.test(reqUserAgent) && !/Safari\//.test(reqUserAgent);
       const isNativeClient =
         body?.platform === "native" ||
         body?.platform === "ios" ||
         body?.platform === "android" ||
         isNativeByOrigin ||
         looksLikeIOSApp;
-
 
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -737,10 +767,7 @@ Return ONLY valid JSON (no markdown, no explanations):
           .eq("user_id", userId)
           .gte("started_at", thirtyDaysAgo),
         isNativeClient
-          ? supabaseAdmin
-              .from("user_stories")
-              .select("*", { count: "exact", head: true })
-              .eq("user_id", userId)
+          ? supabaseAdmin.from("user_stories").select("*", { count: "exact", head: true }).eq("user_id", userId)
           : Promise.resolve({ count: null, error: null } as any),
         supabaseAdmin
           .from("user_subscriptions")
@@ -769,17 +796,25 @@ Return ONLY valid JSON (no markdown, no explanations):
       const FREE_STORY_LIMIT_NATIVE = 0; // Hard paywall on native — subscription required to generate.
 
       if (!activeSub && isNativeClient && lifetimeStoryCount >= FREE_STORY_LIMIT_NATIVE) {
-        console.warn(`Native paywall: user ${userId} has ${lifetimeStoryCount} lifetime stories (subscription required)`);
+        console.warn(
+          `Native paywall: user ${userId} has ${lifetimeStoryCount} lifetime stories (subscription required)`,
+        );
         return new Response(
-          JSON.stringify({ error: "paywall_required", message: "An Adventure Pass is required to keep creating stories. Tap Subscribe to unlock unlimited adventures, or update StoryMaster Kids in the App Store for the latest version." }),
+          JSON.stringify({
+            error: "paywall_required",
+            message:
+              "An Adventure Pass is required to keep creating stories. Tap Subscribe to unlock unlimited adventures, or update StoryMaster Kids in the App Store for the latest version.",
+          }),
           { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
-
       }
       if (!activeSub && !isNativeClient && userStoryCount >= FREE_STORY_LIMIT_WEB) {
         console.warn(`Web story limit reached for user ${userId}: ${userStoryCount}/${FREE_STORY_LIMIT_WEB}`);
         return new Response(
-          JSON.stringify({ error: "Story limit reached. Upgrade to Adventure Pass for stories your child will want to come back to every day." }),
+          JSON.stringify({
+            error:
+              "Story limit reached. Upgrade to Adventure Pass for stories your child will want to come back to every day.",
+          }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );
       }
@@ -792,7 +827,10 @@ Return ONLY valid JSON (no markdown, no explanations):
             `🚫 Device abuse blocked: fingerprint ${deviceFingerprint.slice(0, 12)}... has ${deviceTotal} stories across accounts`,
           );
           return new Response(
-            JSON.stringify({ error: "Story limit reached. Upgrade to Adventure Pass for stories your child will want to come back to every day." }),
+            JSON.stringify({
+              error:
+                "Story limit reached. Upgrade to Adventure Pass for stories your child will want to come back to every day.",
+            }),
             { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } },
           );
         } else if (deviceTotal >= 3) {
@@ -1049,9 +1087,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
           model: selectedModel,
           max_tokens: upstreamMaxTokens(selectedModel, tokenBudget),
           ...modelRequestOptions(selectedModel),
-          system: [
-            { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-          ],
+          system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
           messages: [
             {
               role: "user",
@@ -1089,9 +1125,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
             max_tokens: upstreamMaxTokens(selectedModel, tokenBudget),
             ...modelRequestOptions(selectedModel),
             stream: true,
-            system: [
-              { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-            ],
+            system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
             messages: [
               {
                 role: "user",
@@ -1217,9 +1251,13 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
               const sessionToken = `srv_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
               const tokensIn = Number(usage?.input_tokens) || 0;
               const tokensOut = Number(usage?.output_tokens) || 0;
-              const themeCategory = typeof profile?.mode === "string"
-                ? profile.mode.toLowerCase().replace(/[^a-z_-]/g, "").slice(0, 32)
-                : null;
+              const themeCategory =
+                typeof profile?.mode === "string"
+                  ? profile.mode
+                      .toLowerCase()
+                      .replace(/[^a-z_-]/g, "")
+                      .slice(0, 32)
+                  : null;
               const lengthBucket = ["short", "medium", "epic"].includes(profile?.storyLength)
                 ? profile.storyLength
                 : "medium";
@@ -1230,7 +1268,15 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
                   session_token: sessionToken,
                   meta: {
                     scene_index_bucket:
-                      sceneCount === 1 ? "first" : sceneCount <= 2 ? "1-2" : sceneCount <= 5 ? "3-5" : sceneCount <= 10 ? "6-10" : "11+",
+                      sceneCount === 1
+                        ? "first"
+                        : sceneCount <= 2
+                          ? "1-2"
+                          : sceneCount <= 5
+                            ? "3-5"
+                            : sceneCount <= 10
+                              ? "6-10"
+                              : "11+",
                     is_first_scene: sceneCount === 1,
                     streamed: true,
                   },
@@ -1273,7 +1319,9 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
               try {
                 // @ts-ignore — EdgeRuntime is provided by Supabase Edge Runtime
                 (globalThis as any).EdgeRuntime?.waitUntil?.(analyticsPromise);
-              } catch { /* ignore */ }
+              } catch {
+                /* ignore */
+              }
             } catch (analyticsErr) {
               console.warn("[stream] analytics write failed:", analyticsErr);
             }
@@ -1288,7 +1336,14 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
               parsed,
               text,
             });
-            console.log('Generated streamed scene response_chars:', streamBody.length, 'text_chars:', text.length, 'latency_ms:', (Date.now() - anthropicStreamStart));
+            console.log(
+              "Generated streamed scene response_chars:",
+              streamBody.length,
+              "text_chars:",
+              text.length,
+              "latency_ms:",
+              Date.now() - anthropicStreamStart,
+            );
 
             controller.enqueue(streamBody);
             controller.close();
@@ -1297,7 +1352,9 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
             try {
               controller.enqueue(sseFrame("error", { error: "Stream interrupted", retryable: true }));
               controller.close();
-            } catch { /* already closed */ }
+            } catch {
+              /* already closed */
+            }
           }
         },
       });
@@ -1307,7 +1364,7 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
           ...corsHeaders,
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache, no-transform",
-          "Connection": "keep-alive",
+          Connection: "keep-alive",
           "X-Accel-Buffering": "no",
         },
       });
@@ -1331,7 +1388,6 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
 
     console.log("Story generation completed, length:", text.length, "stop_reason:", data?.stop_reason);
 
-
     // ---- Privacy-safe analytics writes (aggregate, no identifiers) ----
     // We use an ephemeral session token derived from the request timestamp +
     // a small random value — NOT the user_id or device_id. The track-event
@@ -1340,12 +1396,14 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
       const sessionToken = `srv_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
       const tokensIn = Number(data?.usage?.input_tokens) || 0;
       const tokensOut = Number(data?.usage?.output_tokens) || 0;
-      const themeCategory = typeof profile?.mode === "string"
-        ? profile.mode.toLowerCase().replace(/[^a-z_-]/g, "").slice(0, 32)
-        : null;
-      const lengthBucket = ["short", "medium", "epic"].includes(profile?.storyLength)
-        ? profile.storyLength
-        : "medium";
+      const themeCategory =
+        typeof profile?.mode === "string"
+          ? profile.mode
+              .toLowerCase()
+              .replace(/[^a-z_-]/g, "")
+              .slice(0, 32)
+          : null;
+      const lengthBucket = ["short", "medium", "epic"].includes(profile?.storyLength) ? profile.storyLength : "medium";
 
       const rows = [
         {
@@ -1354,7 +1412,15 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
           session_token: sessionToken,
           meta: {
             scene_index_bucket:
-              sceneCount === 1 ? "first" : sceneCount <= 2 ? "1-2" : sceneCount <= 5 ? "3-5" : sceneCount <= 10 ? "6-10" : "11+",
+              sceneCount === 1
+                ? "first"
+                : sceneCount <= 2
+                  ? "1-2"
+                  : sceneCount <= 5
+                    ? "3-5"
+                    : sceneCount <= 10
+                      ? "6-10"
+                      : "11+",
             is_first_scene: sceneCount === 1,
           },
         },
@@ -1408,7 +1474,6 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
       // Never let analytics break the user response.
       console.warn("analytics write failed:", analyticsErr);
     }
-
 
     // Use enhanced JSON extraction
     let parsed = extractJSON(text);
@@ -1487,7 +1552,14 @@ THIS SCENE: ${scene ? "Continue the story naturally from the previous scene." : 
       text: text,
     });
 
-    console.log('Generated story response_chars:', responseBody.length, 'text_chars:', text.length, 'latency_ms:', latencyMs);
+    console.log(
+      "Generated story response_chars:",
+      responseBody.length,
+      "text_chars:",
+      text.length,
+      "latency_ms:",
+      latencyMs,
+    );
 
     return new Response(responseBody, {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
