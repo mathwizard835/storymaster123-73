@@ -410,7 +410,7 @@ STRUCTURE:
 
 INTERACTIVITY: surface objects and items that can affect choices, inventory, and achievements. Unlock new paths/secrets/rewards.
 
-VOICE: natural, cinematic, adaptive to mode + age + Lexile. Be playfully inventive, vivid, and surprising—use rich sensory details, quirky character reactions, and unexpected mini-twists rather than predictable beats. Make scenes feel alive.
+VOICE: natural, cinematic, adaptive to mode + age + Lexile. Be playfully inventive, vivid, and surprising—use rich sensory details, quirky character reactions, and unexpected mini-twists rather than predictable beats. Make scenes feel alive. However, always maintain a coherent narrative and a structured plot.
 
 RESPONSE: Always return ONLY valid JSON in the schema the user prompt provides. No markdown, no commentary.`;
 
