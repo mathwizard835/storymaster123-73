@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { getDeviceId } from "@/lib/story";
+import { isKnownPaid } from "@/lib/subscriptionGate";
 
 // Client-side short-lived cache for subscription status. This reduces repeated
 // Supabase reads across Dashboard, Mission, Settings, and the paywall without
@@ -86,11 +87,23 @@ const isCurrentlyEntitled = (row: any): boolean => {
   return false;
 };
 
-export const getUserSubscription = async (preferredUserId?: string): Promise<{
+// `error: true` means the check itself FAILED (network, sign-in not ready).
+// It is not the same as "no subscription" — callers that paywall must not
+// treat it as one. `force` skips the 30s remembered answer.
+export const getUserSubscription = async (preferredUserId?: string, opts?: { force?: boolean }): Promise<{
   subscription: UserSubscription | null;
   plan: SubscriptionPlan | null;
+  error?: true;
 }> => {
   try {
+    // The caller says this user is signed in. If the local session isn't
+    // attached yet, the RLS-protected query would come back empty and look
+    // like "no subscription" — report it as a failed check instead.
+    if (preferredUserId) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user?.id !== preferredUserId) throw new Error('session_not_ready');
+    }
+
     // Resolve user id with the cheapest path first: caller-provided > local
     // session > network getUser(). This avoids a network round-trip on cold
     // start (which can race and cause false paywalls after reinstall).
@@ -110,7 +123,7 @@ export const getUserSubscription = async (preferredUserId?: string): Promise<{
 
     // Short-lived client cache to reduce repeated entitlement reads across the UI.
     const key = cacheKey(resolvedUserId);
-    if (subscriptionCache && subscriptionCache.userId === key && Date.now() - subscriptionCache.at < CACHE_TTL_MS) {
+    if (!opts?.force && subscriptionCache && subscriptionCache.userId === key && Date.now() - subscriptionCache.at < CACHE_TTL_MS) {
       return subscriptionCache.result;
     }
 
@@ -159,7 +172,7 @@ export const getUserSubscription = async (preferredUserId?: string): Promise<{
     return result;
   } catch (e) {
     console.error("Failed to fetch user subscription", e);
-    return { subscription: null, plan: null };
+    return { subscription: null, plan: null, error: true };
   }
 };
 
@@ -192,6 +205,14 @@ export const cancelSubscription = async (): Promise<{
   }
 };
 
+// Did this device see an active subscription for the signed-in user in the last 24h?
+const knownPaidOnThisDevice = async (): Promise<boolean> => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    return isKnownPaid(session?.user?.id);
+  } catch { return false; }
+};
+
 export const getStoriesRemaining = async (): Promise<{
   storiesUsedThisMonth: number;
   monthlyLimit: number;
@@ -207,7 +228,7 @@ export const getStoriesRemaining = async (): Promise<{
     const thirtyDaysAgo = new Date(now.getTime() - (30 * 24 * 60 * 60 * 1000));
 
     // Get current subscription plan
-    const { plan } = await getUserSubscription();
+    const { plan, error: lookupFailed } = await getUserSubscription();
 
     // Determine monthly/lifetime limit.
     // - Native (mobile app): HARD PAYWALL — non-subscribers cannot generate ANY stories.
@@ -224,6 +245,12 @@ export const getStoriesRemaining = async (): Promise<{
       } else if (plan.features?.daily_stories) {
         monthlyLimit = plan.features.daily_stories;
       }
+    }
+
+    // The subscription check failed (not "no subscription"): a known subscriber
+    // keeps playing. The server still enforces the real limit.
+    if (lookupFailed && isNative && await knownPaidOnThisDevice()) {
+      monthlyLimit = Number.POSITIVE_INFINITY;
     }
 
     const isFreeOnNative = isNative && (!plan || plan.name?.toLowerCase() === 'free');
@@ -283,17 +310,19 @@ export const getStoriesRemaining = async (): Promise<{
     return { storiesUsedThisMonth, monthlyLimit, bonusStories, canPlay };
   } catch (e) {
     console.error("Failed to check stories remaining", e);
-    // Fail-closed on native (hard paywall), fail-open on web to avoid blocking.
+    // Fail-closed on native (hard paywall) unless this device recently saw an
+    // active subscription; fail-open on web to avoid blocking.
     let isNative = false;
     try {
       const { isNativePlatform } = await import("@/lib/platform");
       isNative = isNativePlatform();
     } catch {}
+    const knownPaid = isNative && await knownPaidOnThisDevice();
     return {
       storiesUsedThisMonth: 0,
-      monthlyLimit: isNative ? 0 : 3,
+      monthlyLimit: knownPaid ? Number.POSITIVE_INFINITY : (isNative ? 0 : 3),
       bonusStories: 0,
-      canPlay: !isNative,
+      canPlay: !isNative || knownPaid,
     };
   }
 };

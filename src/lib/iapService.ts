@@ -208,6 +208,29 @@ export const checkSubscriptionStatus = async (): Promise<{
 };
 
 /**
+ * Ask Apple (via RevenueCat) whether THIS account already has an active
+ * subscription. Used by the paywall gate before it turns a family away.
+ * Never throws and never hangs: any failure or a 5s wait counts as "no".
+ */
+export const askAppleIfSubscribed = async (userId: string): Promise<boolean> => {
+  if (!Capacitor.isNativePlatform() || !userId) return false;
+  const check = (async () => {
+    await initializeRevenueCat();
+    if (!isInitialized) return false;
+    const { Purchases } = await getPurchasesModule();
+    // logIn returns the customer info for exactly this account, so another
+    // account's purchase on the same phone can never be counted.
+    const { customerInfo } = await Purchases.logIn({ appUserID: userId });
+    return Object.keys(customerInfo?.entitlements?.active ?? {}).length > 0;
+  })().catch((error) => {
+    console.error('Apple subscription check failed:', error);
+    return false;
+  });
+  const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000));
+  return Promise.race([check, timeout]);
+};
+
+/**
  * Activate subscription in Supabase after successful IAP purchase.
  * This is the critical step — don't rely solely on RevenueCat webhooks.
  */

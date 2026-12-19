@@ -19,6 +19,7 @@ import { NativeOnboarding, hasSeenOnboarding } from "@/components/NativeOnboardi
 import ErrorBoundary from "./components/ErrorBoundary";
 import { trackFunnelStep } from "@/lib/analytics";
 import { isNativePlatform } from "@/lib/platform";
+import { decideSubscriptionGate, isKnownPaid, writeCachedSub, type SubLookup } from "@/lib/subscriptionGate";
 import { startForegroundTracking, stopForegroundTracking } from "@/lib/sessionTracker";
 import { UpdateAvailableBanner } from "@/components/UpdateAvailableBanner";
 
@@ -119,34 +120,6 @@ const AdminRoute = ({ children }: { children: React.ReactNode }) => {
 //  - We re-run the check on tab visibility AND on a global
 //    `subscription-refreshed` event (dispatched by purchase / cancel flows)
 //    so the gate updates immediately after the user pays.
-const SUB_CACHE_PREFIX = 'smq.sub.known.';
-const SUB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
-type CachedSub = { active: boolean; at: number };
-
-const readCachedSub = (userId: string): CachedSub | null => {
-  try {
-    const raw = localStorage.getItem(SUB_CACHE_PREFIX + userId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CachedSub;
-    if (!parsed || typeof parsed.active !== 'boolean' || typeof parsed.at !== 'number') return null;
-    return parsed;
-  } catch { return null; }
-};
-
-const writeCachedSub = (userId: string, active: boolean) => {
-  try {
-    // Only cache POSITIVE entitlement. Caching `false` would poison the
-    // fail-open fallback: a single bad check (e.g. race right after purchase)
-    // would persist and paywall the user on the next network error.
-    if (active) {
-      localStorage.setItem(SUB_CACHE_PREFIX + userId, JSON.stringify({ active: true, at: Date.now() }));
-    } else {
-      localStorage.removeItem(SUB_CACHE_PREFIX + userId);
-    }
-  } catch { /* ignore */ }
-};
-
 const RequireSubscription = ({ children }: { children: React.ReactNode }) => {
   const { user, loading: authLoading } = useAuth();
   const [checking, setChecking] = useState(true);
@@ -155,7 +128,15 @@ const RequireSubscription = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     let cancelled = false;
 
-    const runCheck = async (allowRetry = true) => {
+    let latestRun = 0;
+
+    const runCheck = async () => {
+      // Only the newest check may decide; an older, slower one is ignored.
+      const run = ++latestRun;
+      const stale = () => cancelled || run !== latestRun;
+      const settle = (allowed: boolean) => {
+        if (!stale()) { setHasSub(allowed); setChecking(false); }
+      };
       if (!user || !isNativePlatform()) {
         if (!cancelled) {
           setHasSub(true);
@@ -166,48 +147,38 @@ const RequireSubscription = ({ children }: { children: React.ReactNode }) => {
       try {
         // Apple/RevenueCat just confirmed a purchase on-device — let the user
         // in while the server-side webhook catches up.
-        const { hasIapGrace } = await import("@/lib/iapService");
-        if (hasIapGrace(user.id)) {
-          if (!cancelled) { setHasSub(true); setChecking(false); }
-          return;
-        }
+        const { hasIapGrace, setIapGrace, askAppleIfSubscribed } = await import("@/lib/iapService");
+        if (hasIapGrace(user.id)) { settle(true); return; }
         const { getUserSubscription } = await import("@/lib/subscription");
-        const { plan } = await getUserSubscription(user.id);
-        const active = !!plan && plan.name?.toLowerCase() !== 'free';
 
-        // Cold-start race: first check after sign-in can return no rows
-        // before the session is fully propagated. Retry twice silently
-        // before paywalling a potentially paying user.
-        if (!active && allowRetry) {
-          await new Promise(r => setTimeout(r, 600));
-          if (cancelled) return;
-          const { plan: plan2 } = await getUserSubscription(user.id);
-          const active2 = !!plan2 && plan2.name?.toLowerCase() !== 'free';
-          if (active2) {
-            if (!cancelled) { setHasSub(true); setChecking(false); }
-            writeCachedSub(user.id, true);
-            return;
+        // Cold-start race: first check after sign-in can fail or return no
+        // rows before the session is fully propagated. Look again twice
+        // (skipping the remembered answer) before deciding.
+        let lookup: SubLookup = 'failed';
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            await new Promise(r => setTimeout(r, attempt === 1 ? 600 : 900));
+            if (stale()) return;
           }
-          await new Promise(r => setTimeout(r, 900));
-          if (cancelled) return;
-          return runCheck(false);
+          const res = await getUserSubscription(user.id, { force: attempt > 0 });
+          lookup = res.error ? 'failed' : (!!res.plan && res.plan.name?.toLowerCase() !== 'free') ? 'active' : 'none';
+          if (lookup === 'active') break;
         }
 
-        if (!cancelled) {
-          setHasSub(active);
-          setChecking(false);
-        }
-        writeCachedSub(user.id, active);
+        // Before turning a family away, ask Apple whether they already pay.
+        const appleActive = lookup === 'active' ? false : await askAppleIfSubscribed(user.id);
+        if (stale()) return;
 
+        const decision = decideSubscriptionGate({ lookup, appleActive, knownPaid: isKnownPaid(user.id) });
+        if (appleActive) setIapGrace(user.id);
+        if (decision.remember !== 'keep') writeCachedSub(user.id, decision.remember);
+        if (lookup === 'failed') console.warn('[RequireSubscription] check failed, using last known state', { allowed: decision.allow });
+        settle(decision.allow);
       } catch (e) {
         // Fail-open ONLY if we recently knew the user was subscribed —
-        // this prevents transient network errors from paywalling a paying user.
-        const cached = readCachedSub(user.id);
-        const recentlyActive = !!cached && cached.active && (Date.now() - cached.at) < SUB_CACHE_TTL_MS;
-        if (!cancelled) {
-          setHasSub(recentlyActive);
-          setChecking(false);
-        }
+        // this prevents transient errors from paywalling a paying user.
+        const recentlyActive = isKnownPaid(user.id);
+        settle(recentlyActive);
         console.warn('[RequireSubscription] check failed, using cache', { recentlyActive, error: e });
       }
     };
