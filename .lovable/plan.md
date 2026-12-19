@@ -3,7 +3,7 @@
 ## Priority and scope
 Determine whether a paid subscription was cancelled, failed to synchronize, belongs to another identity, or was incorrectly rejected by the app. Do not charge again, grant unverified access, merge accounts, or alter payment records while investigating.
 
-The payment source and incident time have been requested from the owner. Implementation waits for approval; this investigation changes no app code or live data.
+The owner does not know the payment source; the incident-time question remains open. Implementation waits for approval; this investigation changes no app code or live data.
 
 ## Confirmed account evidence
 - `ahren.kurella@gmail.com` maps to account `0c7640c4-5bfa-41f0-8120-8ffa771de50b`.
