@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useEffect, useState, useRef } from "react";
 import { generateNextScene, loadProfile, checkStoryLimit, markStoryCompleted, type Scene, saveCurrentStory, loadCurrentStory, clearCurrentStory, saveCompletedStory, getCompletedStories, type SavedStory, type InventoryItem, saveProfileToLocal, clearSceneCache, recoverStorySession } from "@/lib/story";
 import { saveStoryToDatabase, loadCurrentStoryFromDatabase, loadStoryByIdFromDatabase, clearCurrentStoryInDatabase, clearAllActiveStoriesForUser, verifyStoryIsActive, pauseStoryInDatabase, loadRecoverableStoryFromDatabase } from "@/lib/databaseStory";
+import { isEndingScene, resolveSceneIndex, appendSceneAt } from "@/lib/sceneTimeline";
 import { loadCheckpoint, saveCheckpoint, savePendingChoice, clearCheckpoint, isCheckpointFresh, registerBoot, markStable, mergeWithCheckpoint, createThrottle } from "@/lib/storyRecovery";
 import { loadInventory, saveInventory, addItemToInventory, useItem, clearInventory, updateProfileInventory } from "@/lib/inventory";
 import { 
@@ -72,7 +73,8 @@ const Mission = () => {
   const [learningSession, setLearningSession] = useState<LearningSession | null>(null);
   const [currentChallenge, setCurrentChallenge] = useState<LearningChallenge | null>(null);
   const [showLearningProgress, setShowLearningProgress] = useState(false);
-  const [storyReadyToFinish, setStoryReadyToFinish] = useState(false);
+  // Read from the scene itself so it still holds after a reload, resume or go-back.
+  const storyReadyToFinish = isEndingScene(scene);
   const [showNewStoryDialog, setShowNewStoryDialog] = useState(false);
   
   
@@ -458,7 +460,7 @@ const Mission = () => {
               setInitialStoryId(existingStory.id);
               setAllScenes(existingStory.scenes);
               setScene(existingStory.scenes[existingStory.currentSceneIndex || 0]);
-              setSceneCount(existingStory.scenes.length);
+              setSceneCount((existingStory.currentSceneIndex || 0) + 1);
               setProfile(existingStory.profile); // Use story's embedded profile!
               
               // Also save the profile to localStorage for future use
@@ -544,7 +546,7 @@ const Mission = () => {
               setInitialStoryId(existingStory.id);
               setAllScenes(existingStory.scenes);
               setScene(existingStory.scenes[existingStory.currentSceneIndex || 0]);
-              setSceneCount(existingStory.scenes.length);
+              setSceneCount((existingStory.currentSceneIndex || 0) + 1);
               setProfile(existingStory.profile);
               
               const savedInventory = loadInventory();
@@ -1031,7 +1033,10 @@ const Mission = () => {
       }
 
       // Create the updated scenes array BEFORE setting state
-      const updatedScenes = [...allScenes, parsed];
+      // If the child went back first, drop the abandoned scenes so the story stays one line.
+      const shownAt = allScenes.indexOf(scene);
+      const currentIndex = shownAt >= 0 ? shownAt : resolveSceneIndex(savedStory.currentSceneIndex, allScenes.length);
+      const updatedScenes = appendSceneAt(allScenes, currentIndex, parsed);
       const updatedIndex = updatedScenes.length - 1;
       
       setScene(parsed);
@@ -1097,11 +1102,6 @@ const Mission = () => {
         ).catch(err => console.error('Scene tracking error:', err));
       }
 
-      if (parsed.end) {
-        // Don't auto-complete, just mark that the story is ready to finish
-        setStoryReadyToFinish(true);
-      }
-      
     } catch (error: any) {
       console.error("Error in onChoose:", error);
       
@@ -1149,11 +1149,12 @@ const Mission = () => {
   const goBack = () => {
     if (!savedStory || allScenes.length <= 1 || goBacksUsed >= 5) return;
     
-    const currentIndex = savedStory.currentSceneIndex || allScenes.length - 1;
+    const currentIndex = resolveSceneIndex(savedStory.currentSceneIndex, allScenes.length);
     if (currentIndex <= 0) return;
     
     const previousIndex = currentIndex - 1;
     const previousScene = allScenes[previousIndex];
+    if (!previousScene) return;
     
     setScene(previousScene);
     setGoBacksUsed(prev => prev + 1);
@@ -1504,7 +1505,7 @@ const Mission = () => {
                   </h3>
                   
                   {/* Go Back Button */}
-                  {allScenes.length > 1 && goBacksUsed < 5 && (savedStory?.currentSceneIndex || allScenes.length - 1) > 0 && (
+                  {allScenes.length > 1 && goBacksUsed < 5 && resolveSceneIndex(savedStory?.currentSceneIndex, allScenes.length) > 0 && (
                     <div className="mb-4">
                       <button
                         onClick={goBack}
