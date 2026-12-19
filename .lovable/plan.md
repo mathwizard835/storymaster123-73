@@ -1,46 +1,79 @@
-# Paying family shown the paywall again (night of Dec 18)
+# Keep each account's data separate on a shared phone
 
-## What the records show
-- The only account using the app last night was **monicakurella@gmail.com**, on iPhone, from 9:16 pm to 9:38 pm Eastern (Dec 19, 02:16–02:38 UTC). A full five-scene story was finished in that visit. One other account (davenmantri@gmail.com) was on earlier, around 10:20 am Eastern.
-- Monica's Adventure Pass is **active and paid through Jan 6, 2027**. It was bought on Dec 7 and has not been cancelled, expired or replaced since. Nothing on it changed last night.
-- No second payment was recorded last night for any account. The only payment activity on Dec 17–18 was two ordinary monthly renewals for other families (bhadsavle@gmail.com and sarabayats@yahoo.com), each continuing from the previous month's end date.
-- No account was deleted: there are no subscriptions left behind without an owner, and no new accounts or fresh sign-ins since Dec 16.
-- Both Ahren accounts (ahren.kurella@ and ahrenkurella@) have no subscription at all and were not used last night, so they are very unlikely to be the account involved.
-- Monica's history does include a real lapse: the pass ended on Nov 3 and was bought again on Dec 7. That lapse was reported by Apple, not caused by the app.
+## What I checked
+I read the code that saves things on the phone, and looked at today's records for the two accounts used on iPhone (davenmantri@ and monicakurella@).
+
+## What is true
+
+**1. Stories saved on the server are locked to their account.** Every story lookup asks only for the signed-in account's stories, and the server refuses to hand over anyone else's. No story from one account was opened or copied into the other today.
+
+**2. The phone itself keeps several things that are not tied to an account.** These stay on the phone when a different account signs in. Confirmed in the code:
+
+| Kept on the phone, shared by every account | Where it shows up |
+|---|---|
+| Level, experience and skills | Home screen, parent mode, achievements |
+| Achievements and "stories finished" total | Home screen, parent mode, achievements |
+| The last few finished stories (titles, tags) | "Recent Stories" on the home screen, when the account has fewer than 3 of its own |
+| Stories saved for offline reading | Story gallery, when the phone is offline or the load fails |
+| The last child profile typed in (name, age, interests) | Used to write a new story if the story screen opens without a fresh profile |
+| Items, learning progress, quiz results | Inside a story |
+
+The level and totals are the worst case: when an account signs in, the app deliberately keeps the *higher* of "what this account earned" and "what is already on the phone". So a second account inherits the first account's level, achievements and story total, in parent mode too.
+
+**3. The name in parent mode comes from the account, not from the phone.** It is the hero name typed for that account's most recently *finished* story:
+- monicakurella@ shows "Mantri-Kurella" (finished Dec 18, 9:37 pm Eastern)
+- davenmantri@ shows "Mantri" (finished Dec 17)
+
+So the name is not leaking between accounts. It can still look wrong because it changes whenever a story is finished under a different hero name, and these two accounts have very similar names and football stories.
 
 ## What is not confirmed
-- That Monica is the family who reported it. She is the only match for "Kurella" and "last night", but nobody has confirmed it.
-- What Apple did when the pass was bought again. Apple's records are not reachable from here, and the purchase service's logs for last night returned nothing. If Apple already had an active subscription, it normally says so and does not charge twice, but that has not been checked.
-- Whether the paywall actually appeared on her phone. The visit shows three quick restarts at 9:18 pm, which would fit a paywall detour, but does not prove one.
+- **Which story appeared on your phone.** The records show that at 12:18 pm Eastern today, on davenmantri@, "The Runaway Pigskin" (hero "Mantri", started Dec 17 on that same account) was opened and closed again. That story belongs to davenmantri@. If you saw a different title, or saw it in the "Recent Stories" list rather than as an open story, it came from the phone's shared list in the table above.
+- Whether the numbers you saw in parent mode were the carried-over ones. The code makes that happen whenever two accounts use one phone, but I have not seen your screen.
 
-## Most likely cause
-The subscription was never lost. The app wrongly decided it could not see it, and showed the paywall to a family that had paid. Two weaknesses in the paywall check, both re-read in the code today, allow exactly this:
+## The fix
 
-1. When the subscription lookup fails (weak connection, sign-in not ready yet), the app treats the failure as "no subscription". It then also erases its own note that this family had paid, which removes the safety net meant for this situation.
-2. Before showing the paywall, the iPhone app never asks Apple whether the family already has an active subscription.
+### Step 1: Confirm what you saw
+Tell me the title or hero name of the story that appeared and which account you were signed in to. The fix below is the same either way; this only tells us whether anything else needs looking at.
 
-## Steps
-1. **Confirm the family and check for a double charge.** The owner asks the family what they saw and whether Apple charged them twice (Apple purchase history, or the customer's page in RevenueCat). A duplicate charge is refunded through Apple.
-2. **A failed lookup no longer counts as "not subscribed".** The lookup reports failure separately from "no subscription found". On failure, the paywall check keeps the last known paid state and does not erase it.
-3. **Ask Apple before showing the paywall on iPhone.** If the app's own records show no subscription, it checks Apple's answer for the signed-in account first. If Apple says active, the family goes straight in.
-4. **Retries really re-check.** The paywall's quick retries skip the 30-second remembered answer so each one looks again.
-5. **Tests** for: lookup failure versus genuinely no subscription, the paid note surviving a failure, Apple-says-active letting the family in, and a truly expired pass still reaching the paywall.
-6. **Release.** These changes live in the app, so the website gets them on publish and iPhones need a new App Store version.
+### Step 2: Clear the phone's saved data when a different account signs in
+- The phone remembers which account its saved data belongs to.
+- When a different account signs in, everything in the table above is cleared before any screen is shown, then rebuilt from that account's own history on the server.
+- Signing out and back in to the *same* account clears nothing.
+- The first time the updated app opens, it does this clean-up once, because phones that have already been shared may hold mixed data.
 
-## Safeguards
-- A family whose pass has truly ended still sees the paywall. Nothing here gives free access.
-- No prices, plans, payment records or story limits change. No one's subscription is edited by hand.
-- Web visitors are unaffected: the paywall gate only runs in the iPhone app.
+### Step 3: Stop the "keep the higher number" rule from crossing accounts
+The rule stays (it protects progress earned seconds ago from being overwritten), but only compares against data that belongs to the same account. Step 2 guarantees that.
+
+### Step 4: Remove the two fallbacks that can show another account's stories
+- Home screen "Recent Stories": the phone's own list is only used when it belongs to the signed-in account.
+- Offline gallery: same rule.
+
+### Step 5: Tests
+Small automated tests for the rule, beside the existing ones:
+- A different account signing in clears level, achievements, finished-story list, offline stories, child profile, items, learning and quiz data.
+- The same account signing in again keeps everything.
+- The crash-recovery save for an unfinished story survives for its own account and is ignored for another.
+- Things that belong to the phone, not the account, are never cleared: the phone's ID, the "seen the intro" flag, notification choice, and each account's own "has paid" note.
+
+Then a check in the running app: sign in as one account, note the level and recent stories, sign out, sign in as a second account, and confirm the home screen and parent mode show only the second account's data.
+
+### Step 6: Release
+- Website: live when you publish.
+- iPhone: needs a new App Store version, because this code lives in the app. It can ride along with the paywall protection build if that has not been submitted yet.
+
+## Safeguards so nothing else breaks
+- No server data is touched. Nothing is deleted from any account; only the copy on the phone is cleared, and it is rebuilt from the account's history.
+- Crash recovery, the paywall protection, subscriptions, story writing and story instructions are not changed.
+- One visible side effect: after the one-time clean-up, a level could drop slightly on a phone that held extra experience the server never recorded. On a shared phone that "extra" is usually the other account's.
+
+## Optional ideas (not included unless you want them)
+- Parent mode could show the name from the account's most recent story of any kind (finished or not), or let the parent set the child's name once in settings, so it stops changing with each hero name.
 
 ## Technical details
-- `src/lib/subscription.ts` `getUserSubscription()`: the catch block returns `{ subscription: null, plan: null }`, identical to a clean empty result. Add an optional `error: true` field on failure (existing callers keep working) and a way to bypass `subscriptionCache` for a forced check.
-- `src/App.tsx` `RequireSubscription.runCheck()`: on `error`, take the existing fail-open path (`readCachedSub`) instead of `setHasSub(false)` + `writeCachedSub(user.id, false)`. Retries call the forced check.
-- Before the negative result is accepted on native: `initializeRevenueCat()` → `identifyUser(user.id)` → `checkSubscriptionStatus()` from `src/lib/iapService.ts`; when `isSubscribed`, call `setIapGrace(user.id)`, `writeCachedSub(user.id, true)` and admit. Guard against an older check overwriting a newer one after an account switch.
-- Tests beside `tests/storyRecovery.test.ts`; the decision logic is pulled into a small pure function so it can be tested without a device.
-
-## Optional ideas
-- If Apple says active but the app's records have no matching row, new stories would still be refused by the server. A server-side check that verifies the purchase with RevenueCat and records it would close that gap, and would reach existing installs without an update. Worth doing only if step 1 shows this happened.
-- The Apple update handler marks the old pass cancelled before saving the new one, and reports success even if saving fails. Making that one safe step would prevent a family ever being left with nothing after a renewal. No such failure has been seen.
-
-## Still open from earlier
-- A signed-in story on Sonnet 5.5 has not been checked by me since the wording fix.
+- New `src/lib/accountScope.ts`: owner marker key `smq.local_owner`; `ensureLocalDataOwner(userId)` compares and, on mismatch or missing marker, removes `smq.character`, `smq.achievements`, `smq.abilities`, `smq.inventory`, `smq.learning_progress`, `smq.quiz`, `smq.completed_stories` from localStorage; `smq.profile`, `smq.current_story`, `smq.offline_stories`, `smq.offline_stories_timestamp` through `mobileStorage`; `premium-theme`; calls `clearSceneCache()`; drops `sm_story_checkpoint_v1` only when its `userId` differs. Pure core takes a storage object so it can be tested like `storyRecovery.ts`.
+- Never cleared: `smq.device_id`, `hasSeenOnboarding`, `notifications-enabled`, `push-token`, `smq.sub.known.<uid>`, IAP grace keys, `smq.analytics_session`, `demo_story_used`, `sm_version_reload_at`, Supabase auth keys.
+- `src/hooks/useAuth.tsx`: await `ensureLocalDataOwner(session.user.id)` before `setLoading(false)` in both the `onAuthStateChange` handler and the `getSession()` bootstrap, so `ProtectedRoute` holds the loading screen until local data is clean. `Dashboard` and `ParentDashboard` read `loadCharacter()`/`loadAchievements()` in `useState` initialisers, so the clean-up must finish before they mount. Guard against a stale call when the account changes mid-clean-up.
+- `src/lib/syncProgress.ts`: no logic change needed once local data is owner-scoped; `existingLocal`/`existingCharacter` are then always the same account's.
+- `src/pages/Dashboard.tsx` (line 40, 786–879) and `src/pages/StoryGallery.tsx` offline fallback: unchanged in behaviour, safe because their sources are cleared on account change.
+- Tests: `tests/accountScope.test.ts`.
+- No database migration, no edge function change.
